@@ -8,13 +8,16 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
 
     <application
         android:allowBackup="true"
         android:label="SKCZPLDE Observer"
+        android:requestLegacyExternalStorage="true"
         android:theme="@style/Theme.AppCompat.NoActionBar">
 
-        <!-- Obrazovka na jednorazové povolenie GPS prístupu -->
         <activity
             android:name=".MainActivity"
             android:exported="true">
@@ -24,7 +27,6 @@
             </intent-filter>
         </activity>
 
-        <!-- Radarový widget -->
         <receiver
             android:name=".RadarWidgetProvider"
             android:exported="true"
@@ -39,7 +41,6 @@
                 android:resource="@xml/radar_widget_info" />
         </receiver>
 
-        <!-- Služba na nepretržité sledovanie GPS a vzdialenosti k radarom -->
         <service
             android:name=".RadarMonitorService"
             android:enabled="true"
