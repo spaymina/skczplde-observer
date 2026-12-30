@@ -2,7 +2,9 @@ package sk.skczplde.observer
 
 import android.content.Context
 import android.location.Location
+import android.os.Environment
 import org.json.JSONObject
+import java.io.File
 import kotlin.math.abs
 
 data class RadarPoint(
@@ -28,14 +30,44 @@ object RadarDatabase {
     @Volatile
     private var isLoaded = false
 
-    fun ensureLoaded(context: Context) {
-        if (isLoaded) return
+    fun getExternalDbFile(): File {
+        val docsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS)
+        val obrDir = File(docsDir, "OBR-DB")
+        if (!obrDir.exists()) {
+            obrDir.mkdirs()
+        }
+        return File(obrDir, "radars.json")
+    }
+
+    fun ensureLoaded(context: Context, forceReload: Boolean = false) {
+        if (isLoaded && !forceReload) return
         synchronized(this) {
-            if (isLoaded) return
+            if (isLoaded && !forceReload) return
             try {
-                val jsonText = context.assets.open("radars.json").bufferedReader().use { it.readText() }
+                val externalFile = getExternalDbFile()
+
+                // Ak súbor v Documents/OBR-DB/radars.json neexistuje alebo je prázdny, skopíruj ho z APK
+                if (!externalFile.exists() || externalFile.length() < 50L) {
+                    try {
+                        context.assets.open("radars.json").use { input ->
+                            externalFile.outputStream().use { output ->
+                                input.copyTo(output)
+                            }
+                        }
+                    } catch (_: Exception) {
+                    }
+                }
+
+                val jsonText = if (externalFile.exists() && externalFile.length() > 10L) {
+                    externalFile.readText()
+                } else {
+                    context.assets.open("radars.json").bufferedReader().use { it.readText() }
+                }
+
                 val root = JSONObject(jsonText)
                 val elements = root.optJSONArray("elements") ?: return
+
+                grid.clear()
                 var count = 0
 
                 for (i in 0 until elements.length()) {
