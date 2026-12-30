@@ -1,0 +1,62 @@
+name: Build SKCZPLDE Observer APK
+
+on:
+  push:
+    branches: [ "main", "master" ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v6
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Setup Gradle 8.7
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '8.7'
+
+      - name: Build Debug APK
+        run: gradle assembleDebug
+
+      - name: Get Timestamp
+        id: date
+        run: echo "timestamp=$(TZ='Europe/Bratislava' date +'%Y-%m-%d_%H-%M')" >> $GITHUB_OUTPUT
+
+      - name: Rename APK
+        run: mv app/build/outputs/apk/debug/*.apk "app/build/outputs/apk/debug/SKCZPLDE_Observer_${{ steps.date.outputs.timestamp }}.apk"
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: "SKCZPLDE Observer ${{ steps.date.outputs.timestamp }}"
+          path: "app/build/outputs/apk/debug/SKCZPLDE_Observer_${{ steps.date.outputs.timestamp }}.apk"
+
+      - name: Publish APK Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: "SKCZPLDE Observer ${{ steps.date.outputs.timestamp }}"
+          files: "app/build/outputs/apk/debug/SKCZPLDE_Observer_${{ steps.date.outputs.timestamp }}.apk"
+          prune: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Keep only last 5 workflow runs
+        if: always()
+        run: |
+          gh run list --workflow="${{ github.workflow }}" --limit 200 --json databaseId --jq '.[5:][].databaseId' | xargs -r -n1 gh run delete
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
