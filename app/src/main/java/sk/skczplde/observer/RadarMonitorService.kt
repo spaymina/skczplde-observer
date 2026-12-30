@@ -12,9 +12,13 @@ import android.content.pm.ServiceInfo
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
+import android.media.AudioManager
+import android.media.ToneGenerator
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import androidx.core.content.ContextCompat
 import kotlin.concurrent.thread
 import kotlin.math.roundToInt
@@ -22,10 +26,19 @@ import kotlin.math.roundToInt
 class RadarMonitorService : Service(), LocationListener {
 
     private var locationManager: LocationManager? = null
+    private val handler = Handler(Looper.getMainLooper())
+    private var toneGen: ToneGenerator? = null
+
+    private var lastAlertedRadarKey: String? = null
+    private var alertedOverSpeedForCurrent = false
 
     override fun onCreate() {
         super.onCreate()
         startForegroundNotification()
+        try {
+            toneGen = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 65)
+        } catch (_: Exception) {
+        }
         thread {
             RadarDatabase.ensureLoaded(applicationContext)
             RadarWidgetProvider.updateWidgets(
@@ -52,6 +65,20 @@ class RadarMonitorService : Service(), LocationListener {
         }
         startGpsTracking()
         return START_STICKY
+    }
+
+    private fun playSoftChime(isOverSpeedWarning: Boolean) {
+        try {
+            val tg = toneGen ?: return
+            if (!isOverSpeedWarning) {
+                // Jemné dvojité "ding-ding" pri objavení radaru pred autom
+                tg.startTone(ToneGenerator.TONE_PROP_BEEP2, 140)
+            } else {
+                // Krátky vyšší dvoj-tón ak si nad limitom
+                tg.startTone(ToneGenerator.TONE_PROP_ACK, 180)
+            }
+        } catch (_: Exception) {
+        }
     }
 
     private fun startGpsTracking() {
@@ -85,6 +112,24 @@ class RadarMonitorService : Service(), LocationListener {
         }
 
         val nearest = RadarDatabase.findNearestAhead(location, maxRadiusMeters = 800f)
+
+        if (nearest != null) {
+            val radarKey = "${nearest.radar.lat}_${nearest.radar.lon}"
+            val limit = nearest.radar.maxSpeed
+            val isOverSpeed = (limit > 0 && speedKmh > limit)
+
+            if (radarKey != lastAlertedRadarKey) {
+                lastAlertedRadarKey = radarKey
+                alertedOverSpeedForCurrent = isOverSpeed
+                playSoftChime(isOverSpeedWarning = isOverSpeed)
+            } else if (isOverSpeed && !alertedOverSpeedForCurrent) {
+                alertedOverSpeedForCurrent = true
+                playSoftChime(isOverSpeedWarning = true)
+            }
+        } else {
+            lastAlertedRadarKey = null
+            alertedOverSpeedForCurrent = false
+        }
 
         RadarWidgetProvider.updateWidgets(
             applicationContext,
@@ -130,6 +175,10 @@ class RadarMonitorService : Service(), LocationListener {
     override fun onDestroy() {
         try {
             locationManager?.removeUpdates(this)
+        } catch (_: Exception) {
+        }
+        try {
+            toneGen?.release()
         } catch (_: Exception) {
         }
         super.onDestroy()
