@@ -20,7 +20,7 @@ jobs:
       - name: Download offline radar database (DE, CZ, PL, SK)
         run: |
           mkdir -p app/src/main/assets
-          curl -f -s -S --retry 3 --retry-delay 10 -o app/src/main/assets/radars.json -G "https://overpass-api.de" \
+          curl -f -s -S -A "SKCZPLDE-Observer-Builder/1.0" --retry 3 --retry-delay 10 -o app/src/main/assets/radars.json -G "https://overpass-api.de" \
             --data-urlencode 'data=[out:json][timeout:180];(area["ISO3166-1"~"^(DE|CZ|PL|SK)$"][admin_level=2];)->.searchArea;(node["highway"="speed_camera"](area.searchArea);node["enforcement"~"^(maxspeed|traffic_signals|average_speed)$"](area.searchArea););out body;'
           test -s app/src/main/assets/radars.json
           ls -lh app/src/main/assets/radars.json
