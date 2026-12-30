@@ -21,24 +21,31 @@ jobs:
         run: |
           mkdir -p app/src/main/assets
           python3 -c '
-          import urllib.request, urllib.parse, json, time
+          import subprocess, json, time
 
           countries = ["DK", "DE", "CZ", "PL", "SK"]
+          servers = [
+              "https://overpass-api.de" + "/api/interpreter",
+              "https://kumi.systems" + "/api/interpreter"
+          ]
           all_elements = []
 
           for c in countries:
               q = f"""[out:json][timeout:90];area["ISO3166-1"="{c}"][admin_level=2]->.a;(node["highway"="speed_camera"](area.a);node["enforcement"~"^(maxspeed|traffic_signals|average_speed)$"](area.a);relation["enforcement"~"^(maxspeed|traffic_signals|average_speed)$"](area.a););out center;"""
-              body = urllib.parse.urlencode({"data": q}).encode("utf-8")
-              req = urllib.request.Request(
-                  "https://overpass-api.de",
-                  data=body,
-                  headers={"User-Agent": "SKCZPLDE-Observer/1.0"}
-              )
-              with urllib.request.urlopen(req, timeout=120) as resp:
-                  data = json.loads(resp.read().decode("utf-8"))
-                  els = data.get("elements", [])
-                  print(f"{c}: {len(els)} bodov")
-                  all_elements.extend(els)
+              success = False
+              for srv in servers:
+                  res = subprocess.run(
+                      ["curl", "-4", "-f", "-s", "-S", "-A", "SKCZPLDE-Observer/1.0", "--max-time", "120", "-d", f"data={q}", srv],
+                      capture_output=True, text=True
+                  )
+                  if res.returncode == 0 and "\"elements\"" in res.stdout:
+                      data = json.loads(res.stdout)
+                      els = data.get("elements", [])
+                      print(f"{c}: {len(els)} bodov ({srv})")
+                      all_elements.extend(els)
+                      success = True
+                      break
+              assert success, f"Nepodarilo sa stiahnut krajinu {c}"
               time.sleep(2)
 
           with open("app/src/main/assets/radars.json", "w", encoding="utf-8") as f:
@@ -47,7 +54,7 @@ jobs:
           assert len(all_elements) > 1000, "Prilis malo radarov!"
           '
           ls -lh app/src/main/assets/radars.json
-
+      
       - name: Set up JDK 17
         uses: actions/setup-java@v6
         with:
