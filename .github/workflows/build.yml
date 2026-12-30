@@ -20,11 +20,34 @@ jobs:
       - name: Download offline radar database (DK, DE, CZ, PL, SK)
         run: |
           mkdir -p app/src/main/assets
-          curl -f -s -S -A "SKCZPLDE-Observer-Builder/1.0" --retry 4 --retry-delay 15 -o app/src/main/assets/radars.json -G "https://overpass-api.de" \
-            --data-urlencode 'data=[out:json][timeout:180];(area["ISO3166-1"~"^(DK|DE|CZ|PL|SK)$"][admin_level=2];)->.searchArea;(node["highway"="speed_camera"](area.searchArea);node["enforcement"~"^(maxspeed|traffic_signals|average_speed)$"](area.searchArea);relation["enforcement"~"^(maxspeed|traffic_signals|average_speed)$"](area.searchArea););out center;'
-          grep -q '"lat"' app/src/main/assets/radars.json
-          echo "Pocet stiahnutych radarov:"
-          grep -o '"lat"' app/src/main/assets/radars.json | wc -l
+          python3 -c '
+          import urllib.request, urllib.parse, json
+
+          countries = ["DK", "DE", "CZ", "PL", "SK"]
+          all_elements = []
+
+          for c in countries:
+              q = f"""[out:json][timeout:90];
+              area["ISO3166-1"="{c}"][admin_level=2]->.a;
+              (
+                node["highway"="speed_camera"](area.a);
+                node["enforcement"~"^(maxspeed|traffic_signals|average_speed)$"](area.a);
+                relation["enforcement"~"^(maxspeed|traffic_signals|average_speed)$"](area.a);
+              );
+              out center;"""
+              url = "https://overpass-api.de" + urllib.parse.quote(q)
+              req = urllib.request.Request(url, headers={"User-Agent": "SKCZPLDE-Observer/1.0"})
+              with urllib.request.urlopen(req, timeout=120) as resp:
+                  data = json.loads(resp.read().decode("utf-8"))
+                  els = data.get("elements", [])
+                  print(f"{c}: {len(els)} bodov")
+                  all_elements.extend(els)
+
+          with open("app/src/main/assets/radars.json", "w", encoding="utf-8") as f:
+              json.dump({"elements": all_elements}, f, separators=(",", ":"))
+          print(f"SPOLU: {len(all_elements)} radarov")
+          assert len(all_elements) > 1000, "Prilis malo radarov!"
+          '
           ls -lh app/src/main/assets/radars.json
 
       - name: Set up JDK 17
