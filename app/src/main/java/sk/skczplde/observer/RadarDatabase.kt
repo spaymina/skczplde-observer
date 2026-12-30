@@ -8,9 +8,8 @@ import kotlin.math.abs
 data class RadarPoint(
     val lat: Double,
     val lon: Double,
-    val type: String,      // "RADAR", "SEMAFOR", "ÚSEK", "HLIADKA"
-    val maxSpeed: Int,     // 0 ak nie je v OSM uvedené
-    val direction: Float   // -1f ak sníma oba smery alebo smer chýba
+    val type: String,
+    val maxSpeed: Int
 )
 
 data class NearestRadarResult(
@@ -41,8 +40,9 @@ object RadarDatabase {
 
                 for (i in 0 until elements.length()) {
                     val obj = elements.optJSONObject(i) ?: continue
-                    val lat = obj.optDouble("lat", Double.NaN)
-                    val lon = obj.optDouble("lon", Double.NaN)
+                    val center = obj.optJSONObject("center")
+                    val lat = if (center != null) center.optDouble("lat", Double.NaN) else obj.optDouble("lat", Double.NaN)
+                    val lon = if (center != null) center.optDouble("lon", Double.NaN) else obj.optDouble("lon", Double.NaN)
                     if (lat.isNaN() || lon.isNaN()) continue
 
                     val tags = obj.optJSONObject("tags")
@@ -59,10 +59,7 @@ object RadarDatabase {
                     val speedRaw = tags?.optString("maxspeed", "") ?: ""
                     val maxSpeed = speedRaw.filter { it.isDigit() }.toIntOrNull() ?: 0
 
-                    val dirRaw = tags?.optString("direction", "") ?: ""
-                    val direction = parseDirection(dirRaw)
-
-                    val point = RadarPoint(lat, lon, type, maxSpeed, direction)
+                    val point = RadarPoint(lat, lon, type, maxSpeed)
                     val key = gridKey(lat, lon)
                     grid.getOrPut(key) { ArrayList() }.add(point)
                     count++
@@ -100,16 +97,7 @@ object RadarDatabase {
 
                     if (hasBearing) {
                         val bearingToRadar = (distBuf[1] + 360f) % 360f
-                        // Radar musí byť pred autom (v kuželi ±70° od smeru jazdy)
-                        if (angleDiff(carBearing, bearingToRadar) > 70f) continue
-
-                        // Ak má radar známy smer snímania, nesmie mieriť presne do protismeru
-                        if (radar.direction >= 0f) {
-                            val oppositeCar = (carBearing + 180f) % 360f
-                            val diffSame = angleDiff(radar.direction, carBearing)
-                            val diffOpp = angleDiff(radar.direction, oppositeCar)
-                            if (diffSame > 55f && diffOpp > 55f) continue
-                        }
+                        if (angleDiff(carBearing, bearingToRadar) > 85f) continue
                     }
 
                     bestDist = dist
@@ -128,22 +116,5 @@ object RadarDatabase {
     private fun angleDiff(a: Float, b: Float): Float {
         val diff = abs(a - b) % 360f
         return if (diff > 180f) 360f - diff else diff
-    }
-
-    private fun parseDirection(raw: String): Float {
-        if (raw.isEmpty()) return -1f
-        val first = raw.split(";", ",").firstOrNull()?.trim() ?: return -1f
-        first.toFloatOrNull()?.let { return (it + 360f) % 360f }
-        return when (first.uppercase()) {
-            "N" -> 0f
-            "NE" -> 45f
-            "E" -> 90f
-            "SE" -> 135f
-            "S" -> 180f
-            "SW" -> 225f
-            "W" -> 270f
-            "NW" -> 315f
-            else -> -1f
-        }
     }
 }
