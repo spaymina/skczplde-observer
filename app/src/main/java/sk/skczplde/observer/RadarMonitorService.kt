@@ -40,6 +40,16 @@ class RadarMonitorService : Service(), LocationListener {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        thread {
+            RadarDatabase.ensureLoaded(applicationContext, forceReload = true)
+            RadarWidgetProvider.updateWidgets(
+                applicationContext,
+                speedKmh = 0,
+                hasGps = false,
+                nearest = null,
+                totalRadars = RadarDatabase.totalCount
+            )
+        }
         startGpsTracking()
         return START_STICKY
     }
