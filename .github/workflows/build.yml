@@ -54,7 +54,7 @@ jobs:
           assert len(all_elements) > 1000, "Prilis malo radarov!"
           '
           ls -lh app/src/main/assets/radars.json
-      
+
       - name: Set up JDK 17
         uses: actions/setup-java@v6
         with:
@@ -82,13 +82,20 @@ jobs:
           name: "SKCZPLDE Observer ${{ steps.date.outputs.timestamp }}"
           path: "app/build/outputs/apk/debug/SKCZPLDE_Observer_${{ steps.date.outputs.timestamp }}.apk"
 
+      - name: Clean old APKs from latest release
+        continue-on-error: true
+        run: |
+          gh release view latest --json assets --jq '.assets[].name' | xargs -r -I {} gh release delete-asset latest "{}" -y
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
       - name: Publish APK Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
           name: "SKCZPLDE Observer ${{ steps.date.outputs.timestamp }}"
           files: "app/build/outputs/apk/debug/SKCZPLDE_Observer_${{ steps.date.outputs.timestamp }}.apk"
-          prune: true
+          overwrite_files: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
