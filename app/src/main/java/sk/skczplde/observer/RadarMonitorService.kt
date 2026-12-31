@@ -29,16 +29,28 @@ class RadarMonitorService : Service(), LocationListener {
     private val handler = Handler(Looper.getMainLooper())
     private var toneGen: ToneGenerator? = null
 
-    private var lastAlertedRadarKey: String? = null
-    private var alertedOverSpeedForCurrent = false
+    // Premenné pre plynulé zrýchľujúce pípanie (beží cez Handler nezávisle od 1s GPS)
+    private var currentNearest: NearestRadarResult? = null
+    private var currentSpeedMps: Float = 0f
+    private var lastRadarKey: String? = null
+    private var lastEffectiveDistance: Float = Float.MAX_VALUE
+    private var lastBeepTimeMs: Long = 0L
+
+    private val beepRunnable = object : Runnable {
+        override fun run() {
+            processProximityBeep()
+            handler.postDelayed(this, 50L) // Kontrola každých 50 ms pre plynulé zrýchlenie a jednoliaty tón
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
         startForegroundNotification()
         try {
-            toneGen = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 65)
+            toneGen = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 80)
         } catch (_: Exception) {
         }
+        handler.post(beepRunnable)
         thread {
             RadarDatabase.ensureLoaded(applicationContext)
             RadarWidgetProvider.updateWidgets(
@@ -67,15 +79,57 @@ class RadarMonitorService : Service(), LocationListener {
         return START_STICKY
     }
 
-    private fun playSoftChime(isOverSpeedWarning: Boolean) {
+    private fun processProximityBeep() {
+        val nearest = currentNearest ?: return
+        val tg = toneGen ?: return
+
+        val radarKey = "${nearest.radar.lat}_${nearest.radar.lon}"
+        if (radarKey != lastRadarKey) {
+            lastRadarKey = radarKey
+            lastEffectiveDistance = Float.MAX_VALUE
+        }
+
+        // 1. Posun o 10 metrov skôr (kompenzácia oneskorenia GPS)
+        val distance = (nearest.distanceMeters - 10f).coerceAtLeast(0f)
+
+        // Pípame iba vtedy, ak sa k bodu približujeme (tolerancia 2m na kolísanie GPS)
+        val isApproaching = distance <= lastEffectiveDistance + 2f
+        lastEffectiveDistance = distance
+
+        if (!isApproaching || distance <= 0f) {
+            return
+        }
+
+        // 2. Režim Diaľnica (od 800 m) vs. Mesto (od 250 m)
+        val speedKmh = currentSpeedMps * 3.6f
+        val limit = nearest.radar.maxSpeed
+        val isHighway = (speedKmh > 90f || limit > 90)
+        val alertStartDistance = if (isHighway) 800f else 250f
+
+        if (distance > alertStartDistance) {
+            return
+        }
+
+        // 3. Dynamická zóna pre jednoliaty tón na konci (posledná cca 1.2 sekundy jazdy, min. 12 metrov)
+        val solidToneDistance = (currentSpeedMps * 1.2f).coerceAtLeast(12f)
+        val now = System.currentTimeMillis()
+
         try {
-            val tg = toneGen ?: return
-            if (!isOverSpeedWarning) {
-                // Jemné dvojité "ding-ding" pri objavení radaru pred autom
-                tg.startTone(ToneGenerator.TONE_PROP_BEEP2, 140)
+            if (distance <= solidToneDistance) {
+                // Jednoliaty zvuk (prekrývajúce sa tóny každých 135 ms s dĺžkou 150 ms)
+                if (now - lastBeepTimeMs >= 135L) {
+                    tg.startTone(ToneGenerator.TONE_PROP_BEEP, 150)
+                    lastBeepTimeMs = now
+                }
             } else {
-                // Krátky vyšší dvoj-tón ak si nad limitom
-                tg.startTone(ToneGenerator.TONE_PROP_ACK, 180)
+                // 4. Plynulé zrýchľovanie pípania (od 1100 ms na začiatku zóny po 85 ms pred jednoliatym tónom)
+                val ratio = ((distance - solidToneDistance) / (alertStartDistance - solidToneDistance)).coerceIn(0f, 1f)
+                val intervalMs = (85L + (ratio * 1015L)).toLong()
+
+                if (now - lastBeepTimeMs >= intervalMs) {
+                    tg.startTone(ToneGenerator.TONE_PROP_BEEP, 60)
+                    lastBeepTimeMs = now
+                }
             }
         } catch (_: Exception) {
         }
@@ -105,30 +159,18 @@ class RadarMonitorService : Service(), LocationListener {
     }
 
     override fun onLocationChanged(location: Location) {
-        val speedKmh = if (location.hasSpeed()) {
-            (location.speed * 3.6f).roundToInt().coerceAtLeast(0)
-        } else {
-            0
-        }
+        val speedMps = if (location.hasSpeed()) location.speed.coerceAtLeast(0f) else 0f
+        val speedKmh = (speedMps * 3.6f).roundToInt().coerceAtLeast(0)
 
-        val nearest = RadarDatabase.findNearestAhead(location, maxRadiusMeters = 800f)
+        // Hľadáme do 820m, aby po -10m posune bol čistý 800m limit na diaľnici
+        val nearest = RadarDatabase.findNearestAhead(location, maxRadiusMeters = 820f)
 
-        if (nearest != null) {
-            val radarKey = "${nearest.radar.lat}_${nearest.radar.lon}"
-            val limit = nearest.radar.maxSpeed
-            val isOverSpeed = (limit > 0 && speedKmh > limit)
+        currentSpeedMps = speedMps
+        currentNearest = nearest
 
-            if (radarKey != lastAlertedRadarKey) {
-                lastAlertedRadarKey = radarKey
-                alertedOverSpeedForCurrent = isOverSpeed
-                playSoftChime(isOverSpeedWarning = isOverSpeed)
-            } else if (isOverSpeed && !alertedOverSpeedForCurrent) {
-                alertedOverSpeedForCurrent = true
-                playSoftChime(isOverSpeedWarning = true)
-            }
-        } else {
-            lastAlertedRadarKey = null
-            alertedOverSpeedForCurrent = false
+        if (nearest == null) {
+            lastRadarKey = null
+            lastEffectiveDistance = Float.MAX_VALUE
         }
 
         RadarWidgetProvider.updateWidgets(
@@ -148,7 +190,7 @@ class RadarMonitorService : Service(), LocationListener {
     private fun startForegroundNotification() {
         val channelId = "skczplde_radar_channel"
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val ch = NotificationChannel(channelId, "SKCZPLDE Radar Observer", NotificationManager.IMPORTANCE_LOW)
+            val ch = NotificationChannel(channelId, "SKCZPLDE Observer", NotificationManager.IMPORTANCE_LOW)
             getSystemService(NotificationManager::class.java).createNotificationChannel(ch)
         }
 
@@ -161,7 +203,7 @@ class RadarMonitorService : Service(), LocationListener {
 
         val notification = builder
             .setContentTitle("SKCZPLDE Observer")
-            .setContentText("Offline databáza radarov aktívna")
+            .setContentText("Mýtne brány")
             .setSmallIcon(android.R.drawable.ic_menu_mylocation)
             .build()
 
@@ -173,6 +215,7 @@ class RadarMonitorService : Service(), LocationListener {
     }
 
     override fun onDestroy() {
+        handler.removeCallbacks(beepRunnable)
         try {
             locationManager?.removeUpdates(this)
         } catch (_: Exception) {
