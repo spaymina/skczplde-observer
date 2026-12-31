@@ -46,12 +46,13 @@ class RadarWidgetProvider : AppWidgetProvider() {
 
             if (nearest != null) {
                 val radar = nearest.radar
-                val dist = nearest.distanceMeters
+                // Posun o 10 metrov skôr pre presnejší odpočet
+                val dist = (nearest.distanceMeters - 10).coerceAtLeast(0)
                 val limit = radar.maxSpeed
                 val isOverSpeed = (limit > 0 && speedKmh > limit)
 
-                // 1. STĹPEC: Typ radaru a povolený limit
-                views.setTextViewText(R.id.txt_radar_type, radar.type)
+                // 1. STĹPEC: Kamuflážny popisok a povolený limit
+                views.setTextViewText(R.id.txt_radar_type, "MÝTO")
                 views.setTextViewText(R.id.txt_speed_limit, if (limit > 0) "$limit" else "!")
                 views.setTextColor(
                     R.id.txt_speed_limit,
@@ -60,7 +61,7 @@ class RadarWidgetProvider : AppWidgetProvider() {
                 views.setTextViewText(R.id.txt_db_info, if (limit > 0) "LIMIT KM/H" else "POZOR")
 
                 // 2. STĹPEC: Odpočítavanie vzdialenosti
-                views.setTextViewText(R.id.txt_dist_label, "PRED TEBOU")
+                views.setTextViewText(R.id.txt_dist_label, "BRÁNA")
                 views.setTextViewText(R.id.txt_distance, "${dist}m")
                 views.setTextColor(
                     R.id.txt_distance,
@@ -75,16 +76,16 @@ class RadarWidgetProvider : AppWidgetProvider() {
                     if (isOverSpeed) Color.parseColor("#FF6B6B") else Color.parseColor("#FFFFFF")
                 )
             } else {
-                // Pokojový režim (žiadny radar v dosahu)
+                // Pokojový režim (žiadny bod v dosahu)
                 views.setTextViewText(R.id.txt_radar_type, "OBSERVER")
                 views.setTextViewText(R.id.txt_speed_limit, "OK")
                 views.setTextColor(R.id.txt_speed_limit, Color.parseColor("#4ADE80"))
                 views.setTextViewText(
                     R.id.txt_db_info,
-                    if (totalRadars > 0) "$totalRadars bodov" else "SK•CZ•PL•DE"
+                    if (totalRadars > 0) "$totalRadars zón" else "SK•CZ•PL•DE"
                 )
 
-                views.setTextViewText(R.id.txt_dist_label, "RADAR")
+                views.setTextViewText(R.id.txt_dist_label, "MÝTO")
                 views.setTextViewText(R.id.txt_distance, "---")
                 views.setTextColor(R.id.txt_distance, Color.parseColor("#38BDF8"))
                 views.setTextViewText(
@@ -121,7 +122,7 @@ class RadarWidgetProvider : AppWidgetProvider() {
 
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
-        if (intent.action == Intent.ACTION_BOOT_COMPLETED || intent.action == ACTION_REFRESH) {
+        if (intent.action == Intent.ACTION_BOOT_COMPLETED || intent.action == Intent.ACTION_REFRESH) {
             startServiceSafe(context)
         }
     }
