@@ -3,7 +3,7 @@
     android:id="@+id/widget_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@drawable/widget_bg"
+    android:background="#26000000"
     android:orientation="horizontal"
     android:paddingLeft="10dp"
     android:paddingRight="10dp"
@@ -52,7 +52,7 @@
             android:textSize="11sp" />
     </LinearLayout>
 
-    <!-- 2. STĹPEC: VZDIALENOSŤ K RADARU -->
+    <!-- 2. STĹPEC: VZDIALENOSŤ K BODU -->
     <LinearLayout
         android:id="@+id/zone_distance"
         android:layout_width="0dp"
@@ -68,7 +68,7 @@
             android:layout_width="wrap_content"
             android:layout_height="18dp"
             android:gravity="center"
-            android:text="RADAR"
+            android:text="MÝTO"
             android:textColor="#94A3B8"
             android:textSize="12sp"
             android:textStyle="bold" />
